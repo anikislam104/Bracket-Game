@@ -1,0 +1,10 @@
+{
+  "name": "bracket-game",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A single-player \"this or that\" bracket tournament that runs in the browser.",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/"
+  }
+}
