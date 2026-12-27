@@ -6,8 +6,12 @@
   const MIN_ITEMS = 4;
   const MAX_ITEMS = 256;
   const { isPow2, prevPow2, sizeInfo, shuffleArray, withByes, roundLabel, derive, realItems } = window.BracketLogic;
+  const { mergeLists, cleanGame, makeBackup, readBackup } = window.ListTools;
   const KEY_LISTS = 'bracketGame.lists';
   const KEY_GAME = 'bracketGame.game';
+  const KEY_VOICE_LANG = 'bracketGame.voiceLang';
+  const KEY_MIGRATED = 'bracketGame.migratedFrom5173';
+  const LEGACY_ORIGIN = 'http://localhost:5173'; // where older versions of the game ran
 
   const $ = (sel, el = document) => el.querySelector(sel);
   const $$ = (sel, el = document) => Array.from(el.querySelectorAll(sel));
@@ -128,7 +132,14 @@
       </section>
 
       <section class="card">
-        <h2>Saved lists</h2>
+        <div class="section-head">
+          <h2>Saved lists</h2>
+          <div class="row">
+            <button class="btn small" id="export" ${lists.length || game ? '' : 'disabled'} title="Download your saved lists (and any tournament in progress) as a backup file">⬇ Export lists</button>
+            <button class="btn small" id="import" title="Add lists from a backup file">⬆ Import lists</button>
+            <input type="file" id="import-file" accept=".json,application/json" hidden>
+          </div>
+        </div>
         ${lists.length ? `
           <ul class="saved">
             ${lists.map((l) => {
@@ -193,10 +204,19 @@
     countInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') create(); });
     updateCountInfo();
 
+    const importFile = $('#import-file');
+    importFile.addEventListener('change', () => {
+      const file = importFile.files[0];
+      importFile.value = ''; // so the same file can be picked again
+      if (file) importBackup(file);
+    });
+
     app.onclick = (e) => {
       const t = e.target.closest('button');
       if (!t) return;
       if (t.id === 'create') create();
+      else if (t.id === 'export') exportBackup();
+      else if (t.id === 'import') importFile.click();
       else if (t.dataset.preset || t.dataset.use) {
         countInput.value = t.dataset.preset || t.dataset.use;
         updateCountInfo();
@@ -221,6 +241,103 @@
         }
       }
     };
+  }
+
+  // ---------- Backup: export, import and moving lists from the old address ----------
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+  function exportBackup() {
+    const lists = store.lists();
+    const data = makeBackup(lists, game);
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `bracket-game-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast(`Exported ${plural(lists.length, 'list')}${game ? ' and your tournament' : ''}`);
+  }
+
+  /** Merges lists (and possibly a tournament) into this browser. Returns a short summary. */
+  function applyBackup(data, askBeforeReplacingGame) {
+    const r = mergeLists(store.lists(), data.lists || []);
+    store.saveLists(r.lists);
+    const parts = [];
+    if (r.added) parts.push(`added ${plural(r.added, 'list')}`);
+    if (r.updated) parts.push(`updated ${r.updated}`);
+    if (r.skipped) parts.push(`${r.skipped} already here`);
+    if (r.invalid) parts.push(`${r.invalid} couldn't be read`);
+
+    const g = cleanGame(data.game, derive);
+    let gameChanged = false;
+    if (g && JSON.stringify(g.items) !== JSON.stringify(game && game.items)) {
+      if (!game) gameChanged = true;
+      else if (askBeforeReplacingGame) {
+        gameChanged = confirm(`The backup also has a tournament in progress ("${g.title}").\nReplace your current tournament ("${game.title}") with it?`);
+      }
+      if (gameChanged) {
+        game = g;
+        store.saveGame(game);
+        parts.push('restored the tournament');
+      }
+    }
+    return { changed: r.added + r.updated > 0 || gameChanged, summary: parts.join(', ') };
+  }
+
+  async function importBackup(file) {
+    let data;
+    try {
+      data = readBackup(await file.text());
+    } catch (err) {
+      toast(err.message);
+      return;
+    }
+    const { summary } = applyBackup(data, true);
+    renderHome();
+    toast(summary ? cap(summary) : 'That backup has no lists in it.');
+  }
+
+  /**
+   * Older versions ran at localhost:5173, and saved lists belong to the address they were saved at.
+   * The server still answers on that port with migrate.html, which sends its lists here once.
+   */
+  function migrateFromOldAddress() {
+    if (location.protocol !== 'http:' || location.origin === LEGACY_ORIGIN) return;
+    if (!['localhost', '127.0.0.1'].includes(location.hostname)) return;
+    const state = localStorage.getItem(KEY_MIGRATED);
+    if (state === 'done') return;
+    const tries = Number(state) || 0;
+
+    const frame = document.createElement('iframe');
+    frame.hidden = true;
+    frame.title = 'Moving saved lists';
+    frame.src = `${LEGACY_ORIGIN}/migrate.html?to=${encodeURIComponent(location.origin)}`;
+    let timer;
+    const finish = (answered) => {
+      window.removeEventListener('message', onMessage);
+      clearTimeout(timer);
+      frame.remove();
+      // Stop trying after an answer, or after a few visits with no old server to ask.
+      localStorage.setItem(KEY_MIGRATED, answered || tries >= 2 ? 'done' : String(tries + 1));
+    };
+    const onMessage = (e) => {
+      if (e.origin !== LEGACY_ORIGIN || e.source !== frame.contentWindow) return;
+      const data = e.data;
+      if (!data || data.type !== 'bracket-game-migrate') return;
+      finish(true);
+      const { changed, summary } = applyBackup({
+        lists: Array.isArray(data.lists) ? data.lists : [],
+        game: data.game,
+      }, false);
+      if (!changed) return;
+      if (screen === 'home') renderHome();
+      toast(`Brought over from the old address: ${summary}`);
+    };
+    window.addEventListener('message', onMessage);
+    timer = setTimeout(() => finish(false), 6000);
+    document.body.appendChild(frame);
   }
 
   // ---------- Editor ----------
@@ -258,6 +375,10 @@
 
         <div class="toolbar">
           <button class="btn" id="dictate" ${voiceOk ? '' : 'disabled title="Voice input needs Chrome, Edge or Safari"'}>${ICON_MIC}<span>Dictate list</span></button>
+          ${voiceOk ? `<select id="voice-lang" class="lang-select" title="Language you speak your items in" aria-label="Voice input language">
+            <option value="">Auto (${esc(navigator.language || 'en-US')})</option>
+            ${VOICE_LANGS.map(([code, label]) => `<option value="${code}" ${code === getVoiceLang() ? 'selected' : ''}>${esc(label)}</option>`).join('')}
+          </select>` : ''}
           <button class="btn primary" id="autofill">✨ Auto-fill from a topic</button>
           <button class="btn" id="shuffle">${ICON_SHUFFLE}Shuffle</button>
           <button class="btn ghost" id="clear">Clear all</button>
@@ -354,6 +475,18 @@
     };
     sizeInput.addEventListener('change', applySize);
     sizeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); applySize(); } });
+
+    const langSelect = $('#voice-lang');
+    if (langSelect) {
+      langSelect.addEventListener('change', () => {
+        const restart = voiceMode === 'list';
+        stopVoice();
+        localStorage.setItem(KEY_VOICE_LANG, langSelect.value);
+        const label = langSelect.options[langSelect.selectedIndex].text;
+        if (restart) startList();
+        toast(`Voice input: ${label}`);
+      });
+    }
 
     $('#dictate').addEventListener('click', () => {
       if (voiceMode === 'list') stopVoice(); else startList();
@@ -620,6 +753,18 @@
 
   // ---------- Voice input (Web Speech API) ----------
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  // Languages offered in the editor; "Auto" uses the browser's language.
+  const VOICE_LANGS = [
+    ['en-US', 'English (US)'], ['en-GB', 'English (UK)'], ['en-IN', 'English (India)'], ['en-AU', 'English (Australia)'],
+    ['bn-BD', 'বাংলা (বাংলাদেশ)'], ['bn-IN', 'বাংলা (ভারত)'], ['hi-IN', 'हिन्दी'], ['ur-PK', 'اردو'], ['ar-SA', 'العربية'],
+    ['es-ES', 'Español (España)'], ['es-MX', 'Español (México)'], ['fr-FR', 'Français'], ['de-DE', 'Deutsch'],
+    ['it-IT', 'Italiano'], ['pt-BR', 'Português (Brasil)'], ['ru-RU', 'Русский'], ['tr-TR', 'Türkçe'],
+    ['id-ID', 'Bahasa Indonesia'], ['ja-JP', '日本語'], ['ko-KR', '한국어'], ['zh-CN', '中文 (普通话)'],
+  ];
+  const getVoiceLang = () => {
+    const v = localStorage.getItem(KEY_VOICE_LANG) || '';
+    return VOICE_LANGS.some(([code]) => code === v) ? v : '';
+  };
   let rec = null;
   let voiceMode = null;   // 'single' | 'list' | null
   let voiceIndex = -1;
@@ -627,7 +772,7 @@
 
   function newRecognizer(continuous) {
     const r = new SR();
-    r.lang = navigator.language || 'en-US';
+    r.lang = getVoiceLang() || navigator.language || 'en-US';
     r.interimResults = true;
     r.continuous = continuous;
     r.maxAlternatives = 1;
@@ -1148,4 +1293,5 @@
   });
 
   renderHome();
+  migrateFromOldAddress();
 })();
