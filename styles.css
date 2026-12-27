@@ -130,6 +130,23 @@ button, input { font: inherit; color: inherit; }
   animation: pulse 1.3s infinite;
 }
 .btn.listening svg { color: #fff; }
+.btn.small { padding: 6px 12px; font-size: .88rem; border-radius: 10px; }
+
+/* Card heading with buttons on the right (Saved lists) */
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.section-head h2 { margin: 0; }
+
+/* Voice language dropdown next to "Dictate list" */
+.lang-select {
+  padding: 8px 30px 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6' fill='none' stroke='%23059669' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 10px center / 14px;
+  font: inherit; font-size: .9rem; font-weight: 600; color: var(--g900);
+  appearance: none; cursor: pointer; max-width: 190px;
+}
+.lang-select:hover { border-color: var(--g300); background-color: var(--g50); }
+.lang-select:focus-visible { outline: 3px solid var(--g300); outline-offset: 2px; }
 
 /* ---------- Home ---------- */
 .resume {

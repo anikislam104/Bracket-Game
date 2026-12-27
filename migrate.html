@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Bracket Game: move saved lists</title>
+</head>
+<body>
+<script>
+  // Loaded in a hidden frame from the old address (localhost:5173) by the game at the new one.
+  // It reads the saved lists stored for the old address and sends them to the page that asked.
+  (function () {
+    'use strict';
+    var to = new URLSearchParams(location.search).get('to') || '';
+    // Only ever answer the game running on this computer, and only when embedded.
+    if (!/^http:\/\/(localhost|127\.0\.0\.1):\d{2,5}$/.test(to) || window.parent === window) return;
+    var read = function (key) {
+      try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; }
+    };
+    window.parent.postMessage({
+      type: 'bracket-game-migrate',
+      lists: read('bracketGame.lists') || [],
+      game: read('bracketGame.game'),
+    }, to);
+  })();
+</script>
+</body>
+</html>
