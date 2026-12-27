@@ -55,13 +55,29 @@ Use the same address every time. Saved lists live in that browser's storage for 
 ## Project structure
 
 ```
-index.html              Page shell; loads the styles, topic data and app
-app.js                  All game logic and screens
+index.html              Page shell; loads the styles, topic data, bracket logic and app
+bracket.js              Bracket logic with no DOM access: byes, rounds, picks, results
+app.js                  Screens, editor, voice input and saving
 styles.css              White-and-green theme
 topics/topics-1..4.js   The 100 built-in topics (window.BRACKET_TOPICS)
+tests/                  Tests for the bracket logic and the topic data
 server.js               Static file server on 127.0.0.1, no dependencies
 Start Bracket Game.bat  Windows launcher for server.js
 ```
+
+### Running the tests
+
+```sh
+npm test
+```
+
+This runs `node --test tests/` with Node's built-in test runner, so there's nothing to install. The tests play thousands of random tournaments of different sizes and check that:
+- every item plays and the number of matches is right
+- byes are placed correctly and never reach the podium
+- changing a pick resets only the matches that depend on it
+- skipped matchups return within their round, and later rounds stay locked until it's finished
+
+They also check that every topic has 64 unique items.
 
 ### Notes for developers
 
