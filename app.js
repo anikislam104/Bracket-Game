@@ -70,6 +70,61 @@
   }));
   const CATEGORIES = [...new Set(TOPICS.map((t) => t.category))];
 
+  // ---------- One-line descriptions for built-in topic items (descriptions/*.js) ----------
+  // topic (lower case) -> item (lower case) -> description; plus any item name -> the first description found.
+  const DESC_TOPICS = new Map();
+  const DESC_BY_NAME = new Map();
+  for (const [topic, items] of Object.entries(window.BRACKET_DESCRIPTIONS || {})) {
+    const m = new Map();
+    for (const [item, d] of Object.entries(items)) {
+      const key = item.toLowerCase();
+      m.set(key, d);
+      if (!DESC_BY_NAME.has(key)) DESC_BY_NAME.set(key, d);
+    }
+    DESC_TOPICS.set(topic.toLowerCase(), m);
+  }
+  // Shown on the matchup cards only when turned on (off by default).
+  const KEY_DESCRIPTIONS = 'bracketGame.descriptions';
+  const descriptionsOn = () => localStorage.getItem(KEY_DESCRIPTIONS) === 'on';
+  /** The description for an item, or ''. A list named after a topic looks there first ("Mercury" the element vs. the planet). */
+  function descFor(item, listName) {
+    const key = String(item || '').trim().toLowerCase();
+    if (!key) return '';
+    const topic = DESC_TOPICS.get(String(listName || '').trim().toLowerCase());
+    return (topic && topic.get(key)) || DESC_BY_NAME.get(key) || '';
+  }
+
+  // ---------- Pictures for built-in topics (topics/images.js, made by tools/fetch-images.js) ----------
+  const KEY_PICTURES = 'bracketGame.pictures';
+  const IMAGES = window.BRACKET_IMAGES || {};
+  const imageTopic = (name) => Object.keys(IMAGES).find((t) => t.toLowerCase() === String(name || '').trim().toLowerCase());
+  // Any item name -> its picture, so typed items like "Siamese" get one too. The first topic that has it wins.
+  const IMAGE_BY_NAME = new Map();
+  for (const topic of Object.keys(IMAGES)) {
+    for (const [item, v] of Object.entries(IMAGES[topic])) {
+      const key = item.toLowerCase();
+      if (!IMAGE_BY_NAME.has(key)) IMAGE_BY_NAME.set(key, v);
+    }
+  }
+  const picturesOn = () => localStorage.getItem(KEY_PICTURES) !== 'off';
+  /**
+   * The picture for an item, or null. A list named after a topic with pictures looks there first,
+   * so "Jaguar" in "Animals" is the cat even if another topic also has a "Jaguar".
+   */
+  function imageFor(item, listName, evenIfOff = false) {
+    if (item == null || (!evenIfOff && !picturesOn())) return null;
+    const topic = imageTopic(listName);
+    // Built-in topics without pictures stay text only, even where an item shares a name with a pictured one.
+    const name = String(listName || '').trim().toLowerCase();
+    if (!topic && TOPICS.some((t) => t.name.toLowerCase() === name)) return null;
+    const v = (topic && IMAGES[topic][item]) || IMAGE_BY_NAME.get(String(item).trim().toLowerCase());
+    return v ? { src: `images/${v[0]}`, author: v[1], license: v[2], source: v[3] } : null;
+  }
+  const creditText = (img) => `Photo: ${img.author} · ${img.license} · from Wikimedia Commons`;
+  /** Small link to the picture's source page, which names its author and license. */
+  const creditLink = (img, cls) => `<a class="credit ${cls}" href="${esc(img.source)}" target="_blank" rel="noopener noreferrer" title="${esc(creditText(img))}" aria-label="${esc(creditText(img))}">ⓘ</a>`;
+  const imgTag = (img, cls) => `<img class="${cls}" src="${esc(img.src)}" alt="" loading="lazy" onerror="this.remove()">`;
+
   // ---------- Saved lists ----------
   function upsertList(list) {
     const lists = store.lists();
@@ -625,7 +680,7 @@
             <button class="af-topic ${t === selected ? 'on' : ''}" data-topic="${TOPICS.indexOf(t)}">
               <span class="af-emoji">${t.emoji}</span>
               <span class="af-name">${esc(t.name)}</span>
-              <span class="af-cat">${esc(t.category)}</span>
+              <span class="af-cat">${esc(t.category)}${IMAGES[t.name] ? ' · 🖼 pictures' : ''}</span>
             </button>`).join('')
         : '<p class="muted af-none">No topics match your search.</p>';
     };
@@ -1081,6 +1136,11 @@
           <p class="muted">${d.done} of ${d.total} matches played</p>
         </div>
         <div class="row">
+          <button class="btn small ghost" id="exit" title="Back to the home screen. Your progress is saved, so you can continue later.">← Exit</button>
+          ${realItems(game.items).some((x) => imageFor(x, game.title, true))
+            ? `<button class="btn small ${picturesOn() ? 'on' : ''}" id="pics" aria-pressed="${picturesOn()}" title="Show or hide pictures">🖼 Pictures ${picturesOn() ? 'on' : 'off'}</button>` : ''}
+          ${realItems(game.items).some((x) => descFor(x, game.title))
+            ? `<button class="btn small ${descriptionsOn() ? 'on' : ''}" id="descs" aria-pressed="${descriptionsOn()}" title="Show or hide a one-line description under each name">📝 Descriptions ${descriptionsOn() ? 'on' : 'off'}</button>` : ''}
           <div class="seg" role="tablist">
             <button data-view="match" class="${view === 'match' ? 'on' : ''}">1 v 1</button>
             <button data-view="bracket" class="${view === 'bracket' ? 'on' : ''}">Full bracket</button>
@@ -1094,6 +1154,25 @@
       view = b.dataset.view;
       renderPlay();
     }));
+    $('#exit').addEventListener('click', () => {
+      const done = derive(game).complete;
+      renderHome();
+      if (!done) toast('Progress saved. Press Continue to pick up where you left off.');
+    });
+    const descs = $('#descs');
+    if (descs) {
+      descs.addEventListener('click', () => {
+        localStorage.setItem(KEY_DESCRIPTIONS, descriptionsOn() ? 'off' : 'on');
+        renderPlay();
+      });
+    }
+    const pics = $('#pics');
+    if (pics) {
+      pics.addEventListener('click', () => {
+        localStorage.setItem(KEY_PICTURES, picturesOn() ? 'off' : 'on');
+        renderPlay();
+      });
+    }
 
     const pane = $('#pane');
     if (view === 'bracket') renderBracket(pane, d, cur);
@@ -1105,6 +1184,20 @@
     const m = d.map[cur];
     const idx = d.play.indexOf(cur);
     const name = (x) => esc(game.items[x]);
+    const card = (x, other) => {
+      const img = imageFor(game.items[x], game.title);
+      const desc = descriptionsOn() ? descFor(game.items[x], game.title) : '';
+      return `
+          <div class="cwrap ${img ? 'has-img' : ''}">
+            <button class="contender ${m.winner === x ? 'picked' : ''} ${m.winner === other ? 'lost' : ''}" data-pick="${x}">
+              ${img ? `<span class="c-photo"><span class="c-blur" style="background-image:url('${esc(img.src)}')"></span>${imgTag(img, 'c-img')}</span>` : ''}
+              <span class="c-name"><span class="seed">#${d.seed[x]}</span>${name(x)}</span>
+              ${desc ? `<span class="c-desc">${esc(desc)}</span>` : ''}
+            </button>
+            ${gLink(game.items[x], 'c-g')}
+            ${img ? creditLink(img, 'c-credit') : ''}
+          </div>`;
+    };
     const roundKeys = stageKeys(d, m.stage);
     const left = roundKeys.filter((k) => d.map[k].winner == null);
     const skippedLeft = left.filter((k) => d.map[k].skipped).length;
@@ -1124,19 +1217,9 @@
         ${m.skipped ? '<div class="skip-tag">⤼ You skipped this one earlier</div>' : ''}
         <div class="match-sub">${sub}</div>
         <div class="versus">
-          <div class="cwrap">
-            <button class="contender ${m.winner === m.a ? 'picked' : ''} ${m.winner === m.b ? 'lost' : ''}" data-pick="${m.a}">
-              <span class="seed">#${d.seed[m.a]}</span>${name(m.a)}
-            </button>
-            ${gLink(game.items[m.a], 'c-g')}
-          </div>
+          ${card(m.a, m.b)}
           <div class="vs">VS</div>
-          <div class="cwrap">
-            <button class="contender ${m.winner === m.b ? 'picked' : ''} ${m.winner === m.a ? 'lost' : ''}" data-pick="${m.b}">
-              <span class="seed">#${d.seed[m.b]}</span>${name(m.b)}
-            </button>
-            ${gLink(game.items[m.b], 'c-g')}
-          </div>
+          ${card(m.b, m.a)}
         </div>
         <p class="hint">Click your pick, or use the ← → arrow keys · S skips · Backspace goes back</p>
         ${m.winner != null ? `<p class="note">You picked <strong>${name(m.winner)}</strong>. Click the other one to change it. Later matches affected by the change are reset.</p>` : ''}
@@ -1161,16 +1244,23 @@
 
   function renderResults(pane, d) {
     const name = (x) => esc(game.items[x]);
+    const champImg = imageFor(game.items[d.champion], game.title);
+    const thumb = (x) => {
+      const img = imageFor(game.items[x], game.title);
+      return img ? imgTag(img, 'p-img') : '';
+    };
     pane.innerHTML = `
       <section class="card match-card">
-        <div class="trophy">🏆</div>
+        ${champImg
+          ? `<div class="champ-photo">${imgTag(champImg, '')}<span class="champ-cup">🏆</span>${creditLink(champImg, 'champ-credit')}</div>`
+          : '<div class="trophy">🏆</div>'}
         <div class="match-meta">Champion</div>
         <h2 style="font-size:1.8rem;margin:4px 0 0">${name(d.champion)}</h2>
         <div class="podium">
-          <div class="place first"><span class="medal">🥇</span><div class="who">${name(d.champion)}<small>Champion</small></div>${gLink(game.items[d.champion], 'p-g')}</div>
-          <div class="place"><span class="medal">🥈</span><div class="who">${name(d.runnerUp)}<small>Runner-up</small></div>${gLink(game.items[d.runnerUp], 'p-g')}</div>
-          <div class="place"><span class="medal">🥉</span><div class="who">${name(d.third)}<small>Third place</small></div>${gLink(game.items[d.third], 'p-g')}</div>
-          <div class="place"><span class="medal">4</span><div class="who">${name(d.fourth)}<small>Fourth place</small></div>${gLink(game.items[d.fourth], 'p-g')}</div>
+          <div class="place first"><span class="medal">🥇</span>${thumb(d.champion)}<div class="who">${name(d.champion)}<small>Champion</small></div>${gLink(game.items[d.champion], 'p-g')}</div>
+          <div class="place"><span class="medal">🥈</span>${thumb(d.runnerUp)}<div class="who">${name(d.runnerUp)}<small>Runner-up</small></div>${gLink(game.items[d.runnerUp], 'p-g')}</div>
+          <div class="place"><span class="medal">🥉</span>${thumb(d.third)}<div class="who">${name(d.third)}<small>Third place</small></div>${gLink(game.items[d.third], 'p-g')}</div>
+          <div class="place"><span class="medal">4</span>${thumb(d.fourth)}<div class="who">${name(d.fourth)}<small>Fourth place</small></div>${gLink(game.items[d.fourth], 'p-g')}</div>
         </div>
         <div class="nav-row" style="justify-content:center">
           <button class="btn" id="review">← Review matches</button>
