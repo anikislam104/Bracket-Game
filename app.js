@@ -10,6 +10,9 @@
   const KEY_LISTS = 'bracketGame.lists';
   const KEY_GAME = 'bracketGame.game';
   const KEY_VOICE_LANG = 'bracketGame.voiceLang';
+  // Lists are saved only when asked: with Save, or with "Save this list when I start" ticked (off by default).
+  const KEY_SAVE_ON_START = 'bracketGame.saveOnStart';
+  const saveOnStart = () => localStorage.getItem(KEY_SAVE_ON_START) === 'on';
   const KEY_MIGRATED = 'bracketGame.migratedFrom5173';
   const LEGACY_ORIGIN = 'http://localhost:5173'; // where older versions of the game ran
 
@@ -193,6 +196,7 @@
             <button class="btn small" id="export" ${lists.length || game ? '' : 'disabled'} title="Download your saved lists (and any tournament in progress) as a backup file">⬇ Export lists</button>
             <button class="btn small" id="import" title="Add lists from a backup file">⬆ Import lists</button>
             <input type="file" id="import-file" accept=".json,application/json" hidden>
+            ${lists.length ? '<button class="btn small ghost danger" id="delete-all" title="Delete every saved list">🗑 Delete all</button>' : ''}
           </div>
         </div>
         ${lists.length ? `
@@ -272,6 +276,14 @@
       if (t.id === 'create') create();
       else if (t.id === 'export') exportBackup();
       else if (t.id === 'import') importFile.click();
+      else if (t.id === 'delete-all') {
+        const n = store.lists().length;
+        if (confirm(`Delete all ${n} saved list${n === 1 ? '' : 's'}? This can't be undone.\n\nA tournament in progress is not affected.`)) {
+          store.saveLists([]);
+          renderHome();
+          toast(`Deleted ${n} saved list${n === 1 ? '' : 's'}`);
+        }
+      }
       else if (t.dataset.preset || t.dataset.use) {
         countInput.value = t.dataset.preset || t.dataset.use;
         updateCountInfo();
@@ -459,6 +471,9 @@
           <span class="spacer"></span>
           <button class="btn" id="save">Save</button>
           ${editor.id ? '<button class="btn" id="save-new">Save as new</button>' : ''}
+          <label class="save-on-start" title="When ticked, starting a tournament also saves this list. The app remembers your choice.">
+            <input type="checkbox" id="save-on-start" ${saveOnStart() ? 'checked' : ''}> Save this list when I start
+          </label>
           <button class="btn primary" id="start">Start bracket →</button>
         </div>
         <p class="muted" style="font-size:.85rem;margin:10px 0 0">
@@ -577,6 +592,7 @@
     const saveNew = $('#save-new');
     if (saveNew) saveNew.addEventListener('click', () => saveEditor(true));
     $('#start').addEventListener('click', startGame);
+    $('#save-on-start').addEventListener('change', (e) => localStorage.setItem(KEY_SAVE_ON_START, e.target.checked ? 'on' : 'off'));
 
     const firstEmpty = editor.items.findIndex((x) => !x.trim());
     if (!editor.name) $('#list-name').focus();
@@ -799,8 +815,8 @@
     if (game && !derive(game).complete && !confirm(`You have an unfinished tournament ("${game.title}"). Replace it with this one?`)) return;
 
     editor.items = items;
-    saveEditor(false); // keep the list saved for next time
-    game = { title: editor.name, listId: editor.id, items: withByes(items), picks: {}, cursor: null };
+    if (saveOnStart()) saveEditor(false);
+    game = { title: editor.name.trim() || 'Untitled list', listId: editor.id, items: withByes(items), picks: {}, cursor: null };
     store.saveGame(game);
     view = 'match';
     renderPlay();
@@ -1274,14 +1290,12 @@
     $('#to-bracket').addEventListener('click', () => { view = 'bracket'; renderPlay(); });
     $('#home').addEventListener('click', renderHome);
     $('#replay').addEventListener('click', () => {
-      const list = store.lists().find((l) => l.id === game.listId);
-      if (list) openEditor(list);
-      else {
-        // The saved list is gone: rebuild it from the tournament, leaving out the bye slots.
-        const items = realItems(game.items);
-        editor = { id: null, name: game.title, size: items.length, items, dirty: true };
-        renderEditor();
-      }
+      // Rebuild the list from the tournament (leaving out the bye slots), so it works whether or not
+      // the list was saved. If it was, Save still updates that saved list.
+      const items = realItems(game.items);
+      const saved = store.lists().some((l) => l.id === game.listId);
+      editor = { id: saved ? game.listId : null, name: game.title, size: items.length, items, dirty: false };
+      renderEditor();
     });
   }
 

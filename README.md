@@ -7,10 +7,10 @@ It's for one player. Many built-in topics come with pictures, and every built-in
 ## Features
 
 - **Any list size.** Make a list of 4 to 256 items. If the count isn't a power of 2 (8, 16, 32 …), the game warns you and fills the empty spots with byes, placed at random.
-- **Saved lists.** Lists are kept in your browser so you can open them again, edit them, or save a copy under a new name.
+- **Saved lists, only when you want them.** Starting a tournament doesn't save its list. Press **Save** (or **Save as new**) to keep a list, or tick **Save this list when I start** next to the Start button to save each list you play (it's off by default, and the app remembers your choice). Saved lists stay in your browser so you can open, edit or delete them; **🗑 Delete all** clears them in one go.
 - **Backup.** **Export lists** downloads your lists (and any tournament in progress) as a file. **Import lists** adds them back, in any browser, without overwriting or duplicating what's already there.
 - **Voice input.** Speak one item into a field, or dictate the whole list at once. Say "undo" to remove the last item and "stop" to finish. Choose the language you speak in from the dropdown next to **Dictate list**; the choice is remembered.
-- **Auto-fill from a topic.** There are 206 built-in topics (including six about Bangladesh: districts, places to visit, sweets & pitha, fish, cricketers, and singers & bands) with 64 items each, in 14 categories. You can fill only the empty slots or replace the whole list.
+- **Auto-fill from a topic.** There are 225 built-in topics. Many are about Bangladesh: districts, places to visit, rivers, Dhaka neighborhoods, universities, dishes, street food, bhorta & bhaji, sweets & pitha, fruits, fish, cricketers, singers, bands and band songs, music styles & instruments, writers, actors and famous Bangladeshis. Others cover metal and indie bands and engineering (disciplines, marvels, famous engineers, machine parts, electronic components). Each has 64 items, in 14 categories. You can fill only the empty slots or replace the whole list.
 - **Shuffle.** Put the items in random order before the tournament starts.
 - **Two views.**
   - **1v1:** one matchup at a time.
@@ -66,7 +66,7 @@ bracket.js              Bracket logic with no DOM access: byes, rounds, picks, r
 lists.js                Backup rules: checking and merging imported lists
 app.js                  Screens, editor, voice input and saving
 styles.css              White-and-green theme
-topics/topics-1..9.js   The 206 built-in topics (window.BRACKET_TOPICS)
+topics/topics-1..10.js  The 225 built-in topics (window.BRACKET_TOPICS)
 descriptions/desc-*.js  One-line descriptions for every topic item (window.BRACKET_DESCRIPTIONS)
 topics/images.js        Which picture goes with which topic item, with credits (generated)
 images/                 About 1,000 pictures for 16 topics, 250 px wide (about 24 MB)
@@ -93,7 +93,7 @@ They also check that importing a backup never loses or duplicates lists and reje
 
 ### Notes for developers
 
-- **Storage.** Two `localStorage` keys hold the state: `bracketGame.lists` for saved lists and `bracketGame.game` for the tournament in progress. `bracketGame.voiceLang` holds the voice language, `bracketGame.pictures` and `bracketGame.descriptions` hold the Pictures and Descriptions switches (pictures start on, descriptions start off), and `bracketGame.migratedFrom5173` records that the move from the old address was done.
+- **Storage.** Two `localStorage` keys hold the state: `bracketGame.lists` for saved lists and `bracketGame.game` for the tournament in progress. `bracketGame.voiceLang` holds the voice language, `bracketGame.saveOnStart` holds the "Save this list when I start" choice, `bracketGame.pictures` and `bracketGame.descriptions` hold the Pictures and Descriptions switches (pictures start on, descriptions start off), and `bracketGame.migratedFrom5173` records that the move from the old address was done.
 - **How the bracket is built.** Only the item order and the picks are stored, and the bracket is worked out from them every time. When a pick changes, any later pick that's no longer valid is dropped. That's how changing an earlier pick resets only the matches that depend on it.
 - **Byes.** A bye is an empty (`null`) slot in the item list. Each first-round match gets at most one, and a match with a bye resolves on its own.
 - **Topics.** Each topic is stored as `[name, emoji, category, "item|item|..."]`. To add a topic, append an entry with that shape to any `topics-*.js` file, and add its descriptions (`"Topic": { "Item": "description", ... }`) to a `descriptions/desc-*.js` file. The tests fail until every item has one.

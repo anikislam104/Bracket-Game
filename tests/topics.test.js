@@ -15,8 +15,8 @@ for (const file of fs.readdirSync(dir).filter((f) => /^topics-\d+\.js$/.test(f))
 // Copy out of the sandbox so the arrays compare like ordinary ones.
 const topics = JSON.parse(JSON.stringify(sandbox.window.BRACKET_TOPICS || []));
 
-test('there are 206 topics with unique names', () => {
-  assert.equal(topics.length, 206);
+test('there are 225 topics with unique names', () => {
+  assert.equal(topics.length, 225);
   const names = topics.map(([name]) => name.toLowerCase());
   const dups = names.filter((x, i) => names.indexOf(x) !== i);
   assert.deepEqual(dups, [], 'duplicate topic names');
